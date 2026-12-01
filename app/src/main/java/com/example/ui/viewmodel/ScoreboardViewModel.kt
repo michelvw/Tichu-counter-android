@@ -139,7 +139,12 @@ class ScoreboardViewModel(
     val winThreshold = if (isSessionMode) activeGame?.winThreshold ?: prefs.winThreshold else prefs.winThreshold
     val playersById = bundle.players.associateBy { it.id }
 
-    fun playerName(id: String): String = playersById[id]?.name ?: "?"
+    fun playerName(id: String): String =
+      playersById[id]?.name
+        ?: bundle.sessionGame?.playerNames?.get(id)
+        ?: bundle.quickGame?.playerNames?.get(id)
+        ?: bundle.activeSession?.playerNames?.get(id)
+        ?: "?"
     fun teamNames(ids: List<String>): String = ids.joinToString(" & ") { playerName(it) }
 
     val (deltaA, deltaB) = ScoringEngine.computeDraftDeltas(local.draft)

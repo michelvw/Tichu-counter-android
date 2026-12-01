@@ -161,7 +161,7 @@ fun SessionsScreen(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                   text = activeSession.playerIds.joinToString(" · ") {
-                    state.playersById[it]?.name ?: "(removed player)"
+                    state.playersById[it]?.name ?: activeSession.playerNames[it] ?: "(removed player)"
                   },
                   style = MaterialTheme.typography.bodyMedium,
                   color = colors.textMuted,

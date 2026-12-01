@@ -104,6 +104,7 @@
         "pauseLog": { "type": "array" },
         "startedAtMs": { "type": "integer" },
         "endedAtMs": { "type": "integer" },
+        "playerNames": { "type": "object", "description": "Map of playerId to display name for shared live viewing." },
         "lastLinkedPlayerId": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
@@ -146,6 +147,7 @@
         "startedAtMs": { "type": "integer" },
         "endedAtMs": { "type": "integer" },
         "rounds": { "type": "array" },
+        "playerNames": { "type": "object", "description": "Map of playerId to display name for shared live viewing." },
         "lastLinkedPlayerId": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }

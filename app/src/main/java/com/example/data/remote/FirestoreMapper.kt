@@ -42,6 +42,27 @@ object FirestoreMapper {
       .distinct()
       .take(6)
 
+  fun playerNamesFor(
+    playerIds: List<String>,
+    playersById: Map<String, Player>,
+    fallback: Map<String, String> = emptyMap(),
+  ): Map<String, String> = buildMap {
+    playerIds.filter { isValidDocId(it) }.distinct().take(10).forEach { id ->
+      val resolved = playersById[id]?.name?.trim()?.takeIf { it.isNotEmpty() }
+        ?: fallback[id]?.trim()?.takeIf { it.isNotEmpty() }
+      if (resolved != null) {
+        put(id, resolved.take(60))
+      }
+    }
+  }
+
+  fun sanitizePlayerNamesMap(names: Map<String, String>): Map<String, String> = buildMap {
+    names.entries
+      .filter { (id, name) -> isValidDocId(id) && name.trim().isNotEmpty() }
+      .take(10)
+      .forEach { (id, name) -> put(id, name.trim().take(60)) }
+  }
+
   // ---- UserSettings ----
 
   fun userSettingsToCreateMap(
@@ -185,6 +206,10 @@ object FirestoreMapper {
     put("pauseLog", pauseLogToMaps(session.pauseLog))
     put("startedAtMs", session.startedAt.coerceAtLeast(0L))
     session.endedAt?.takeIf { it >= 0L }?.let { put("endedAtMs", it) }
+    val cleanNames = sanitizePlayerNamesMap(session.playerNames)
+    if (cleanNames.isNotEmpty()) {
+      put("playerNames", cleanNames)
+    }
     put("createdAt", FieldValue.serverTimestamp())
     put("updatedAt", FieldValue.serverTimestamp())
   }
@@ -220,6 +245,7 @@ object FirestoreMapper {
       endedAt = (data["endedAtMs"] as? Number)?.toLong(),
       ownerUid = data["ownerUid"] as? String ?: "",
       participantUids = asStringList(data["participantUids"]),
+      playerNames = asStringMap(data["playerNames"]),
     )
   }
 
@@ -253,6 +279,10 @@ object FirestoreMapper {
       put("startedAtMs", game.startedAt.coerceAtLeast(0L))
       game.endedAt?.takeIf { it >= 0L }?.let { put("endedAtMs", it) }
       put("rounds", roundsToMaps(game.rounds))
+      val cleanNames = sanitizePlayerNamesMap(game.playerNames)
+      if (cleanNames.isNotEmpty()) {
+        put("playerNames", cleanNames)
+      }
       put("createdAt", FieldValue.serverTimestamp())
       put("updatedAt", FieldValue.serverTimestamp())
     }
@@ -337,8 +367,19 @@ object FirestoreMapper {
       rounds = rounds,
       ownerUid = data["ownerUid"] as? String ?: "",
       participantUids = asStringList(data["participantUids"]),
+      playerNames = asStringMap(data["playerNames"]),
     )
   }
+
+  private fun asStringMap(raw: Any?): Map<String, String> =
+    (raw as? Map<*, *>)?.entries
+      ?.mapNotNull { (k, v) ->
+        val key = (k as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val value = (v as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        key to value
+      }
+      ?.toMap()
+      ?: emptyMap()
 
   private fun asStringList(raw: Any?): List<String> =
     (raw as? List<*>)?.mapNotNull { (it as? String)?.takeIf { s -> s.isNotBlank() } } ?: emptyList()

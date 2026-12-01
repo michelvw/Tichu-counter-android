@@ -147,6 +147,7 @@ class FirestoreMapperTest {
       ),
       startedAt = 50L,
       endedAt = null,
+      playerNames = FirestoreMapper.playerNamesFor(listOf("p1", "p2", "p3", "p4"), playersById),
     )
     val map = FirestoreMapper.sessionToCreateMap(session, "host_1", participantUids)
     assertFalse("endedAtMs" in map)
@@ -159,6 +160,7 @@ class FirestoreMapperTest {
     assertNull(restored.pauseLog[1].resumedAt)
     assertEquals("host_1", restored.ownerUid)
     assertEquals(listOf("host_1", "u2"), restored.participantUids)
+    assertEquals(mapOf("p1" to "A", "p2" to "B", "p3" to "C", "p4" to "D"), restored.playerNames)
   }
 
   @Test
@@ -188,6 +190,7 @@ class FirestoreMapperTest {
           dealerPlayerId = "p1",
         ),
       ),
+      playerNames = mapOf("p1" to "Alice", "p2" to "Bob", "p3" to "Carol"),
     )
 
     val map3 = FirestoreMapper.gameToCreateMap(threeTeamGame, "host_1", listOf("host_1", "u2"))
@@ -200,6 +203,7 @@ class FirestoreMapperTest {
     assertEquals(1, restored3.rounds.size)
     assertEquals(listOf(75, 125, 0), restored3.rounds[0].scores)
     assertEquals("p1", restored3.rounds[0].dealerPlayerId)
+    assertEquals(mapOf("p1" to "Alice", "p2" to "Bob", "p3" to "Carol"), restored3.playerNames)
 
     val rotationGame = Game(
       id = "g5",

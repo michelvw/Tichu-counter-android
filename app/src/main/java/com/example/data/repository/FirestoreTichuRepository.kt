@@ -282,15 +282,26 @@ class FirestoreTichuRepository(
           val uidTag = uid.take(6)
           val idMap = buildIdRemap(uidTag, localPlayers, localSessions, localGames)
           val remappedPlayers = localPlayers.map { p -> p.copy(id = idMap.getValue(p.id), ownerUid = uid) }
+          val remappedPlayersById = remappedPlayers.associateBy { it.id }
           val remappedSessions = localSessions.map { s ->
+            val mappedIds = s.playerIds.map { idMap[it] ?: it }
             s.copy(
               id = idMap.getValue(s.id),
-              playerIds = s.playerIds.map { idMap[it] ?: it },
+              playerIds = mappedIds,
               ownerUid = uid,
               participantUids = listOf(uid),
+              playerNames = FirestoreMapper.playerNamesFor(mappedIds, remappedPlayersById),
             )
           }
-          val remappedGames = localGames.map { g -> remapGameIds(g, idMap, uid) }
+          val remappedGames = localGames.map { g ->
+            val remapped = remapGameIds(g, idMap, uid)
+            remapped.copy(
+              playerNames = FirestoreMapper.playerNamesFor(
+                FirestoreMapper.gamePlayerIds(remapped),
+                remappedPlayersById,
+              ),
+            )
+          }
 
           val writes = buildList<Pair<DocumentReference, Map<String, Any>>> {
             remappedPlayers.forEach { p ->
@@ -361,6 +372,7 @@ class FirestoreTichuRepository(
 
         val now = System.currentTimeMillis()
         val newPlayers = localPlayers.map { p -> p.copy(id = idMap.getValue(p.id), ownerUid = uid) }
+        val newPlayersById = newPlayers.associateBy { it.id }
         val newSessions = localSessions.map { s ->
           val normalized = if (cloudHasActiveSession && s.status != SessionStatus.ENDED) {
             s.copy(
@@ -373,14 +385,24 @@ class FirestoreTichuRepository(
           } else {
             s
           }
+          val mappedIds = s.playerIds.map { idMap[it] ?: it }
           normalized.copy(
             id = idMap.getValue(s.id),
-            playerIds = s.playerIds.map { idMap[it] ?: it },
+            playerIds = mappedIds,
             ownerUid = uid,
             participantUids = listOf(uid),
+            playerNames = FirestoreMapper.playerNamesFor(mappedIds, newPlayersById),
           )
         }
-        val newGames = localGames.map { g -> remapGameIds(g, idMap, uid) }
+        val newGames = localGames.map { g ->
+          val remapped = remapGameIds(g, idMap, uid)
+          remapped.copy(
+            playerNames = FirestoreMapper.playerNamesFor(
+              FirestoreMapper.gamePlayerIds(remapped),
+              newPlayersById,
+            ),
+          )
+        }
 
         val writes = buildList<Pair<DocumentReference, Map<String, Any>>> {
           newPlayers.forEach { p ->
@@ -470,6 +492,16 @@ class FirestoreTichuRepository(
     }
   }
 
+  private suspend fun commitUpdateChunks(
+    updates: List<Pair<DocumentReference, Map<String, Any>>>,
+  ) {
+    updates.chunked(400).forEach { chunk ->
+      val batch = db.batch()
+      chunk.forEach { (ref, payload) -> batch.update(ref, payload) }
+      batch.commit().await()
+    }
+  }
+
   // ---- Players & Account Linking ----
 
   override suspend fun addPlayer(rawName: String): Player {
@@ -516,6 +548,47 @@ class FirestoreTichuRepository(
           "updatedAt" to FieldValue.serverTimestamp(),
         ),
       ).await()
+
+      val allPlayers = playersCol.whereArrayContains("memberUids", uid).get().await()
+        .documents.mapNotNull { FirestoreMapper.playerFromSnapshot(it) }
+      val playersById = allPlayers.associateBy { it.id }
+
+      val ownedSessions = sessionsCol.whereArrayContains("participantUids", uid).get().await()
+        .documents.mapNotNull { FirestoreMapper.sessionFromSnapshot(it) }
+        .filter { it.ownerUid == uid && id in it.playerIds }
+      val ownedGames = gamesCol.whereArrayContains("participantUids", uid).get().await()
+        .documents.mapNotNull { FirestoreMapper.gameFromSnapshot(it) }
+        .filter { it.ownerUid == uid && id in FirestoreMapper.gamePlayerIds(it) }
+
+      val nameUpdates = buildList<Pair<DocumentReference, Map<String, Any>>> {
+        ownedSessions.forEach { s ->
+          val resolved = FirestoreMapper.playerNamesFor(s.playerIds, playersById, s.playerNames)
+          if (resolved.isNotEmpty() && resolved != s.playerNames) {
+            add(
+              sessionsCol.document(s.id) to mapOf(
+                "playerNames" to resolved,
+                "updatedAt" to FieldValue.serverTimestamp(),
+              ),
+            )
+          }
+        }
+        ownedGames.forEach { g ->
+          val resolved = FirestoreMapper.playerNamesFor(
+            FirestoreMapper.gamePlayerIds(g),
+            playersById,
+            g.playerNames,
+          )
+          if (resolved.isNotEmpty() && resolved != g.playerNames) {
+            add(
+              gamesCol.document(g.id) to mapOf(
+                "playerNames" to resolved,
+                "updatedAt" to FieldValue.serverTimestamp(),
+              ),
+            )
+          }
+        }
+      }
+      commitUpdateChunks(nameUpdates)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -604,6 +677,40 @@ class FirestoreTichuRepository(
       val ownedGames = gamesCol.whereArrayContains("participantUids", uid).get().await()
         .documents.mapNotNull { FirestoreMapper.gameFromSnapshot(it) }
         .filter { it.ownerUid == uid && playerId in FirestoreMapper.gamePlayerIds(it) }
+
+      val allPlayers = playersCol.whereArrayContains("memberUids", uid).get().await()
+        .documents.mapNotNull { FirestoreMapper.playerFromSnapshot(it) }
+      val playersById = allPlayers.associateBy { it.id }
+
+      val nameBackfills = buildList<Pair<DocumentReference, Map<String, Any>>> {
+        ownedSessions.forEach { s ->
+          val resolved = FirestoreMapper.playerNamesFor(s.playerIds, playersById, s.playerNames)
+          if (resolved.isNotEmpty() && resolved != s.playerNames) {
+            add(
+              sessionsCol.document(s.id) to mapOf(
+                "playerNames" to resolved,
+                "updatedAt" to FieldValue.serverTimestamp(),
+              ),
+            )
+          }
+        }
+        ownedGames.forEach { g ->
+          val resolved = FirestoreMapper.playerNamesFor(
+            FirestoreMapper.gamePlayerIds(g),
+            playersById,
+            g.playerNames,
+          )
+          if (resolved.isNotEmpty() && resolved != g.playerNames) {
+            add(
+              gamesCol.document(g.id) to mapOf(
+                "playerNames" to resolved,
+                "updatedAt" to FieldValue.serverTimestamp(),
+              ),
+            )
+          }
+        }
+      }
+      commitUpdateChunks(nameBackfills)
 
       val code = newInviteCode()
       path = "playerInvites/$code"
@@ -835,6 +942,7 @@ class FirestoreTichuRepository(
         .documents.mapNotNull { FirestoreMapper.playerFromSnapshot(it) }
       val playersById = players.associateBy { it.id }
       val participantUids = FirestoreMapper.participantUidsFor(uid, playerIds, playersById)
+      val playerNames = FirestoreMapper.playerNamesFor(playerIds, playersById)
 
       val sessionId = newId("s")
       val session = Session(
@@ -847,6 +955,7 @@ class FirestoreTichuRepository(
         endedAt = null,
         ownerUid = uid,
         participantUids = participantUids,
+        playerNames = playerNames,
       )
       sessionsCol.document(sessionId)
         .set(FirestoreMapper.sessionToCreateMap(session, uid, participantUids))
@@ -1005,8 +1114,16 @@ class FirestoreTichuRepository(
         session = session.copy(nextPoolStart = nextPool)
         sessionUpdates["nextPoolStart"] = nextPool
       }
+      val sessionPlayerNames = FirestoreMapper.playerNamesFor(
+        session.playerIds,
+        playersById,
+        session.playerNames,
+      )
       if (participantUids != session.participantUids) {
         sessionUpdates["participantUids"] = participantUids
+      }
+      if (sessionPlayerNames.isNotEmpty() && sessionPlayerNames != session.playerNames) {
+        sessionUpdates["playerNames"] = sessionPlayerNames
       }
       if (sessionUpdates.isNotEmpty()) {
         sessionUpdates["updatedAt"] = FieldValue.serverTimestamp()
@@ -1036,6 +1153,7 @@ class FirestoreTichuRepository(
         startedAt = System.currentTimeMillis(),
         ownerUid = uid,
         participantUids = participantUids,
+        playerNames = sessionPlayerNames,
       )
 
       val dealer = DealerSelector.pickDealerForRound(
@@ -1659,15 +1777,26 @@ class FirestoreTichuRepository(
       }
 
       val newPlayers = decoded.players.map { it.copy(id = idMap.getValue(it.id), ownerUid = uid, linkedUid = null, linkedLabel = null) }
+      val newPlayersById = newPlayers.associateBy { it.id }
       val newSessions = decoded.sessions.map {
+        val mappedIds = it.playerIds.map { pid -> idMap[pid] ?: pid }
         it.copy(
           id = idMap.getValue(it.id),
-          playerIds = it.playerIds.map { pid -> idMap[pid] ?: pid },
+          playerIds = mappedIds,
           ownerUid = uid,
           participantUids = listOf(uid),
+          playerNames = FirestoreMapper.playerNamesFor(mappedIds, newPlayersById),
         )
       }
-      val newGames = decoded.games.map { remapGameIds(it, idMap, uid) }
+      val newGames = decoded.games.map { g ->
+        val remapped = remapGameIds(g, idMap, uid)
+        remapped.copy(
+          playerNames = FirestoreMapper.playerNamesFor(
+            FirestoreMapper.gamePlayerIds(remapped),
+            newPlayersById,
+          ),
+        )
+      }
 
       val writes = buildList<Pair<DocumentReference, Map<String, Any>>> {
         newPlayers.forEach { add(playersCol.document(it.id) to FirestoreMapper.playerToCreateMap(it, uid)) }

@@ -129,7 +129,7 @@ object StatsCalculator {
       val s = computePlayerSessionStats(p, pid, sessionGames)
       SessionLeaderboardEntry(
         playerId = pid,
-        playerName = p?.name ?: "(removed player)",
+        playerName = p?.name ?: session.playerNames[pid] ?: "(removed player)",
         gamesPlayed = s.gamesPlayed,
         gamesWon = s.gamesWon,
         winPct = s.winPct,

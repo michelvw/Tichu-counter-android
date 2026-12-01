@@ -142,12 +142,21 @@ class SessionsViewModel(
     val activeSession = bundle.activeSession
     val isActiveHost = activeSession == null || activeSession.ownerUid.isBlank() || activeSession.ownerUid == uid
 
-    fun playerName(id: String): String = playersById[id]?.name ?: "(removed player)"
+    val activeSessionNames = activeSession?.playerNames.orEmpty()
+    fun resolveName(
+      id: String,
+      extraNames: Map<String, String> = emptyMap(),
+      fallback: String = "(removed player)",
+    ): String = playersById[id]?.name ?: extraNames[id] ?: activeSessionNames[id] ?: fallback
 
     fun lineupSummary(game: Game): String = when (game.mode) {
-      GameMode.THREE_TEAMS -> game.teams.joinToString(" vs ") { team -> team.joinToString(" & ", transform = ::playerName) }
-      GameMode.ROTATION -> "Fixed: ${game.fixedTeam.joinToString(" & ", transform = ::playerName)} · Pool: ${game.pool.joinToString(", ", transform = ::playerName)}"
-      GameMode.FIXED, GameMode.QUICK -> "${game.teams.getOrNull(0).orEmpty().joinToString(" & ", transform = ::playerName)} vs ${game.teams.getOrNull(1).orEmpty().joinToString(" & ", transform = ::playerName)}"
+      GameMode.THREE_TEAMS -> game.teams.joinToString(" vs ") { team ->
+        team.joinToString(" & ") { resolveName(it, game.playerNames) }
+      }
+      GameMode.ROTATION ->
+        "Fixed: ${game.fixedTeam.joinToString(" & ") { resolveName(it, game.playerNames) }} · Pool: ${game.pool.joinToString(", ") { resolveName(it, game.playerNames) }}"
+      GameMode.FIXED, GameMode.QUICK ->
+        "${game.teams.getOrNull(0).orEmpty().joinToString(" & ") { resolveName(it, game.playerNames) }} vs ${game.teams.getOrNull(1).orEmpty().joinToString(" & ") { resolveName(it, game.playerNames) }}"
     }
 
     fun buildSessionDetail(session: Session): SessionDetailUiModel {
@@ -156,27 +165,29 @@ class SessionsViewModel(
       val isHost = session.ownerUid.isBlank() || session.ownerUid == uid
       val ranked = StatsCalculator.rankPlayers(
         playersWithStats = session.playerIds.map { pid ->
-          val p = playersById[pid] ?: Player(id = pid, name = "(removed player)", createdAt = 0L)
+          val fallbackName = session.playerNames[pid] ?: "(removed player)"
+          val p = playersById[pid] ?: Player(id = pid, name = fallbackName, createdAt = 0L)
           p to StatsCalculator.computePlayerSessionStats(playersById[pid], pid, sGames)
         },
         metric = bundle.prefs.sessionRankingSort,
       )
       val gameItems = sGames.mapIndexed { idx, g ->
+        val gameNames = g.playerNames.ifEmpty { session.playerNames }
         val label = buildString {
           append("Game ${idx + 1}")
           when {
             g.mode == GameMode.THREE_TEAMS && g.winner in listOf("A", "B", "C") -> {
               val wIdx = listOf("A", "B", "C").indexOf(g.winner)
-              append(" · won by ${g.teams.getOrElse(wIdx) { emptyList() }.joinToString(" & ", transform = ::playerName)}")
+              append(" · won by ${g.teams.getOrElse(wIdx) { emptyList() }.joinToString(" & ") { resolveName(it, gameNames) }}")
               g.finalScores?.let { append(" (${it.teamA} - ${it.teamB} - ${it.teamC ?: 0})") }
             }
             g.winner == "A" || g.winner == "B" -> {
               val winnerNames = if (g.mode == GameMode.ROTATION) {
-                if (g.winner == "A") g.fixedTeam.joinToString(" & ", transform = ::playerName)
-                else g.pool.joinToString(", ", transform = ::playerName)
+                if (g.winner == "A") g.fixedTeam.joinToString(" & ") { resolveName(it, gameNames) }
+                else g.pool.joinToString(", ") { resolveName(it, gameNames) }
               } else {
                 g.teams.getOrElse(if (g.winner == "A") 0 else 1) { emptyList() }
-                  .joinToString(" & ", transform = ::playerName)
+                  .joinToString(" & ") { resolveName(it, gameNames) }
               }
               append(" · won by $winnerNames")
               g.finalScores?.let { append(" (${it.teamA} - ${it.teamB})") }
@@ -202,7 +213,7 @@ class SessionsViewModel(
         status = session.status,
         isOwnedByCurrentUser = isHost,
         startedAt = session.startedAt,
-        playerNamesLine = session.playerIds.joinToString(" · ", transform = ::playerName),
+        playerNamesLine = session.playerIds.joinToString(" · ") { resolveName(it, session.playerNames) },
         gamesPlayedCount = stats.gamesPlayed,
         durationText = StatsCalculator.formatDuration(stats.durationMs),
         rankingSort = bundle.prefs.sessionRankingSort,

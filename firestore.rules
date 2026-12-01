@@ -96,6 +96,7 @@ service cloud.firestore {
         data.pauseLog is list && data.pauseLog.size() <= 500 &&
         data.startedAtMs is int && data.startedAtMs >= 0 &&
         (!('endedAtMs' in data) || (data.endedAtMs is int && data.endedAtMs >= 0)) &&
+        (!('playerNames' in data) || (data.playerNames is map && data.playerNames.size() <= 10)) &&
         (!('lastLinkedPlayerId' in data) || (data.lastLinkedPlayerId is string && isValidId(data.lastLinkedPlayerId))) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
@@ -125,6 +126,7 @@ service cloud.firestore {
         data.startedAtMs is int && data.startedAtMs >= 0 &&
         (!('endedAtMs' in data) || (data.endedAtMs is int && data.endedAtMs >= 0)) &&
         data.rounds is list && data.rounds.size() <= 500 &&
+        (!('playerNames' in data) || (data.playerNames is map && data.playerNames.size() <= 10)) &&
         (!('lastLinkedPlayerId' in data) || (data.lastLinkedPlayerId is string && isValidId(data.lastLinkedPlayerId))) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
@@ -295,7 +297,7 @@ service cloud.firestore {
         incoming().keys().hasOnly([
           'ownerUid', 'participantUids', 'status', 'playerIds',
           'nextPoolStart', 'pauseLog', 'startedAtMs', 'endedAtMs',
-          'lastLinkedPlayerId', 'createdAt', 'updatedAt'
+          'playerNames', 'lastLinkedPlayerId', 'createdAt', 'updatedAt'
         ]) &&
         isValidSession(incoming());
 
@@ -309,7 +311,7 @@ service cloud.firestore {
           (
             existing().ownerUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'playerIds', 'nextPoolStart', 'pauseLog', 'endedAtMs', 'participantUids', 'updatedAt'
+              'status', 'playerIds', 'nextPoolStart', 'pauseLog', 'endedAtMs', 'participantUids', 'playerNames', 'updatedAt'
             ])
           ) ||
           // Action 2: Newly linked participant adds their own UID to participantUids
@@ -347,7 +349,7 @@ service cloud.firestore {
           'team0', 'team1', 'team2', 'fixedTeam', 'pool',
           'firstRestingTeam', 'winThreshold', 'teamAName', 'teamBName',
           'winner', 'pendingNextGame', 'finalScores', 'nextDealerPlayerId',
-          'startedAtMs', 'endedAtMs', 'rounds', 'lastLinkedPlayerId',
+          'startedAtMs', 'endedAtMs', 'rounds', 'playerNames', 'lastLinkedPlayerId',
           'createdAt', 'updatedAt'
         ]) &&
         isValidGame(incoming());
@@ -364,7 +366,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'participantUids', 'winThreshold', 'teamAName', 'teamBName',
               'winner', 'pendingNextGame', 'finalScores', 'nextDealerPlayerId',
-              'endedAtMs', 'rounds', 'updatedAt'
+              'endedAtMs', 'rounds', 'playerNames', 'updatedAt'
             ])
           ) ||
           // Action 2: Newly linked participant adds their own UID to participantUids

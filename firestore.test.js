@@ -59,6 +59,7 @@ function makeSession(ownerUid, playerIds, ts = pastDate()) {
     nextPoolStart: 0,
     pauseLog: [],
     startedAtMs: Date.now() - 10000,
+    playerNames: { p_alice: "Alice", p_bob: "Bob", p_carol: "Carol", p_dave: "Dave" },
     createdAt: ts,
     updatedAt: ts,
   };
@@ -83,6 +84,7 @@ function makeGame(ownerUid, sessionId, playerIds, ts = pastDate()) {
     nextDealerPlayerId: playerIds[0],
     startedAtMs: Date.now() - 10000,
     rounds: [],
+    playerNames: { p_alice: "Alice", p_bob: "Bob", p_carol: "Carol", p_dave: "Dave" },
     createdAt: ts,
     updatedAt: ts,
   };
@@ -432,4 +434,54 @@ test("Host can self-link their own player profile without an invite, but cannot 
     })
   );
 });
+
+test("Host can update shared playerNames on sessions and games, while non-hosts cannot", async () => {
+  const hostDb = testEnv.authenticatedContext(HOST_UID).firestore();
+  const friendDb = testEnv.authenticatedContext(FRIEND_UID).firestore();
+  const created = pastDate(20000);
+  const playerIds = ["p_alice", "p_bob", "p_carol", "p_dave"];
+
+  await assertSucceeds(
+    hostDb.collection("sessions").doc("s_names").set({
+      ...makeSession(HOST_UID, playerIds, created),
+      participantUids: [HOST_UID, FRIEND_UID],
+    })
+  );
+  await assertSucceeds(
+    hostDb.collection("games").doc("g_names").set({
+      ...makeGame(HOST_UID, "s_names", playerIds, created),
+      participantUids: [HOST_UID, FRIEND_UID],
+    })
+  );
+
+  // Host can update playerNames when a player is renamed
+  await assertSucceeds(
+    hostDb.collection("sessions").doc("s_names").update({
+      playerNames: { p_alice: "Alice", p_bob: "Bobby", p_carol: "Carol", p_dave: "Dave" },
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertSucceeds(
+    hostDb.collection("games").doc("g_names").update({
+      playerNames: { p_alice: "Alice", p_bob: "Bobby", p_carol: "Carol", p_dave: "Dave" },
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Friend can read shared session/game with playerNames, but cannot mutate playerNames
+  await assertSucceeds(friendDb.collection("sessions").doc("s_names").get());
+  await assertFails(
+    friendDb.collection("sessions").doc("s_names").update({
+      playerNames: { p_alice: "Hacked" },
+      updatedAt: pastDate(200),
+    })
+  );
+  await assertFails(
+    friendDb.collection("games").doc("g_names").update({
+      playerNames: { p_alice: "Hacked" },
+      updatedAt: pastDate(200),
+    })
+  );
+});
+
 

@@ -101,6 +101,7 @@ data class Session(
   val endedAt: Long? = null,
   val ownerUid: String = "",
   val participantUids: List<String> = emptyList(),
+  val playerNames: Map<String, String> = emptyMap(),
 )
 
 sealed class Lineup {
@@ -166,6 +167,7 @@ data class Game(
   val rounds: List<RoundRecord> = emptyList(),
   val ownerUid: String = "",
   val participantUids: List<String> = emptyList(),
+  val playerNames: Map<String, String> = emptyMap(),
 )
 
 data class TeamRoundInput(

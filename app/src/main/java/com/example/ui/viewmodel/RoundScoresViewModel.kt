@@ -113,8 +113,10 @@ class RoundScoresViewModel(
     }
 
     val playersById = players.associateBy { it.id }
+    fun playerName(id: String, fallback: String): String =
+      playersById[id]?.name ?: game.playerNames[id] ?: fallback
     fun teamNames(ids: List<String>): String =
-      ids.joinToString(" & ") { playersById[it]?.name ?: "?" }
+      ids.joinToString(" & ") { playerName(it, "?") }
 
     val isThreeTeams = game.mode == GameMode.THREE_TEAMS
     val teamAName: String
@@ -169,7 +171,7 @@ class RoundScoresViewModel(
       }
 
       val dealerName = r.dealerPlayerId?.let { id ->
-        playersById[id]?.name ?: "(removed player)"
+        playerName(id, "(removed player)")
       }
 
       RoundDisplayRow(
